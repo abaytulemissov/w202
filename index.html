@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>W202 · журнал обслуживания</title>
+<meta name="theme-color" content="#0f1012">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.7.6/build/index.module.js"
+} }
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="model">Mercedes-Benz C 180</div>
+    <div class="sub">W202 · седан · 1994 · <span id="src">загрузка…</span></div>
+  </div>
+  <nav class="tabs" aria-label="Разделы">
+    <button data-view="garage" class="on">Гараж</button>
+    <button data-view="journal">Журнал</button>
+  </nav>
+</header>
+
+<section class="stats" id="stats" aria-label="Сводка"></section>
+
+<main>
+  <section id="view-garage" class="view on">
+    <div class="stage">
+      <canvas id="c" aria-label="Модель машины: наведите на узел, нажмите, чтобы открыть"></canvas>
+      <div class="hint" id="hint">Наведите на часть машины · потяните, чтобы повернуть</div>
+      <div class="tag" id="tag" aria-live="polite"></div>
+      <div class="paints" id="paints" aria-label="Цвет кузова"></div>
+    </div>
+    <div class="credit">3D-модель: <a href="https://sketchfab.com/3d-models/1997-mercedes-c-class-w202-d367d28eee22450da57ab4b7a2f0c56d" target="_blank" rel="noopener">«1997 Mercedes C-class W202»</a> · <a href="https://sketchfab.com/Res1n" target="_blank" rel="noopener">Res1n</a> · <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section id="view-journal" class="view">
+    <div class="jtools">
+      <input id="q" type="search" placeholder="Поиск: рычаг, масло, мастер" aria-label="Поиск по записям">
+      <select id="jf" aria-label="Узел"></select>
+    </div>
+    <div id="jlist"></div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel" aria-hidden="true">
+  <div class="phead">
+    <button class="back" id="pclose" aria-label="Закрыть">✕</button>
+    <div><div class="ptitle" id="ptitle"></div><div class="psub" id="psub"></div></div>
+  </div>
+  <div class="pbody" id="pbody"></div>
+</aside>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

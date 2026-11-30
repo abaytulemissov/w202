@@ -1,0 +1,67 @@
+import { CONFIG } from './config.js';
+import { classify } from './nodes.js';
+
+const num = s => { const d = String(s ?? '').replace(/[^\d]/g, ''); return d ? +d : null; };
+const date = s => {
+  const m = String(s || '').match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/);
+  return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+};
+
+// Строки таблицы: [отметка времени, дата, пробег, товар/услуга, цена, у кого делал, (узел)]
+async function fetchRows() {
+  if (CONFIG.scriptUrl) {
+    try {
+      const key = localStorage.getItem('w202key') || '';
+      const r = await fetch(`${CONFIG.scriptUrl}?key=${encodeURIComponent(key)}`);
+      const j = await r.json();
+      if (Array.isArray(j.rows)) {
+        localStorage.setItem('w202cache', JSON.stringify(j.rows));
+        return { rows: j.rows, source: 'sheet' };
+      }
+      if (j.error === 'key') return { rows: null, source: 'need-key' };
+    } catch (e) { /* нет сети — берём кэш */ }
+    const cached = localStorage.getItem('w202cache');
+    if (cached) return { rows: JSON.parse(cached), source: 'cache' };
+  }
+  try {
+    const r = await fetch('data/seed.json', { cache: 'no-store' });
+    if (r.ok) return { rows: await r.json(), source: 'seed' };
+  } catch (e) { /* нет локальной копии */ }
+  return { rows: [], source: 'none' };
+}
+
+export async function loadRecords() {
+  const { rows, source } = await fetchRows();
+  const recs = (rows || [])
+    .filter(r => r && String(r[3] || '').trim())
+    .map((r, i) => {
+      const d = date(r[1]);
+      return {
+        id: i,
+        date: d || date(r[0]),
+        dateApprox: !d,
+        km: num(r[2]),
+        item: String(r[3]).trim().replace(/\s+,/g, ',').replace(/,\s*$/, ''),
+        price: num(r[4]),
+        who: String(r[5] || '').trim().replace(/^-$/, ''),
+        node: classify(r[3], r[6]),
+      };
+    });
+  estimateKm(recs);
+  recs.sort((a, b) => (b.date || 0) - (a.date || 0) || (b.km || b.kmEst || 0) - (a.km || a.kmEst || 0));
+  return { recs, source };
+}
+
+// Если пробег не записан — оцениваем по соседним записям (линейно по дате).
+function estimateKm(recs) {
+  const known = recs.filter(r => r.km && r.date).sort((a, b) => a.date - b.date);
+  for (const r of recs) {
+    if (r.km || !r.date) continue;
+    let prev = null, next = null;
+    for (const k of known) { if (k.date <= r.date) prev = k; else { next = k; break; } }
+    if (prev && next && next.km >= prev.km) {
+      const t = (r.date - prev.date) / ((next.date - prev.date) || 1);
+      r.kmEst = Math.round((prev.km + t * (next.km - prev.km)) / 100) * 100;
+    }
+  }
+}
