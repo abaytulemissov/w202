@@ -138,6 +138,24 @@ function renderPaints() {
   });
 }
 
+// ---------- код доступа (окно на странице: системное prompt() работает не во всех браузерах) ----------
+function askKey(err) {
+  return new Promise(done => {
+    const box = document.createElement('div');
+    box.className = 'keybox';
+    box.innerHTML = `<form><div class="kt">Код доступа к записям</div>
+      <div class="ks">Вводится один раз на этом устройстве.</div>${err ? `<div class="ke">${err}</div>` : ''}
+      <input name="k" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Код доступа">
+      <div class="kb"><button type="button" class="skip">Позже</button><button type="submit">Открыть</button></div></form>`;
+    document.body.append(box);
+    const f = box.querySelector('form'), inp = f.k;
+    setTimeout(() => inp.focus(), 50);
+    const end = v => { box.remove(); done(v); };
+    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) end(v); };
+    box.querySelector('.skip').onclick = () => end(null);
+  });
+}
+
 // ---------- запуск ----------
 async function main() {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
@@ -153,9 +171,11 @@ async function main() {
 
   let { recs, source } = await loadRecords();
   // На новом устройстве сайт один раз спрашивает код доступа к таблице и запоминает его.
-  if (source === 'need-key') {
-    const k = prompt('Код доступа к записям (вводится один раз на этом устройстве):');
-    if (k && k.trim()) { localStorage.setItem('w202key', k.trim()); ({ recs, source } = await loadRecords()); }
+  while (source === 'need-key') {
+    const k = await askKey(localStorage.getItem('w202key') ? 'Код не подошёл. Попробуйте ещё раз.' : '');
+    if (!k) break;
+    localStorage.setItem('w202key', k);
+    ({ recs, source } = await loadRecords());
   }
   RECS = recs;
   $('#src').textContent = { sheet: 'данные из Google-таблицы', cache: 'сохранённая копия (нет сети)', seed: 'локальная копия таблицы', 'need-key': 'нужен код доступа', none: 'данных нет' }[source];
