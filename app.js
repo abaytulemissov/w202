@@ -11,14 +11,17 @@ const dstr = r => r.date ? (r.dateApprox ? '≈ ' : '') + r.date.toLocaleDateStr
 const sum = arr => arr.reduce((s, r) => s + (r.price || 0), 0);
 
 const PAINTS = [
-  ['#2b5226', 'Травянисто-зелёный'], ['#386530', 'Светлее'], ['#1f3a2c', 'Тёмно-зелёный'],
+  ['#3a7b94', 'Родной цвет', '#2a5c6f'], ['#2b5226', 'Зелёный'],
   ['#b9bcc0', 'Серебристый'], ['#14161a', 'Чёрный'], ['#1d2a44', 'Тёмно-синий'], ['#d9d8d2', 'Белый'],
 ];
+// Третье значение — оттенок для 3D: свет и лак осветляют краску, поэтому на модель идёт чуть более тёмный тон,
+// чтобы на экране машина выглядела как настоящий цвет.
+const tint = c => (PAINTS.find(p => p[0] === c) || [])[2] || c;
 
 const HINT = matchMedia('(hover: none)').matches
   ? 'Нажмите на часть машины · проведите пальцем, чтобы повернуть'
   : 'Наведите на часть машины · потяните, чтобы повернуть';
-const PAINT_KEY = 'w202paint2'; // новый ключ: прежний выбор цвета сбрасывается на травянисто-зелёный
+const PAINT_KEY = 'w202paint3'; // новый ключ: прежний выбор цвета сбрасывается на родной #3a7b94
 let RECS = [];
 let car = null;
 let openId = null, partFilter = null;
@@ -131,7 +134,7 @@ function renderPaints() {
   const cur = localStorage.getItem(PAINT_KEY) || PAINTS[0][0];
   $('#paints').innerHTML = PAINTS.map(([c, n]) => `<button class="sw${c === cur ? ' on' : ''}" data-c="${c}" title="${n}" aria-label="Цвет: ${n}" style="--sw:${c}"></button>`).join('');
   $('#paints').querySelectorAll('.sw').forEach(b => b.onclick = () => {
-    localStorage.setItem(PAINT_KEY, b.dataset.c); car && car.setPaint(b.dataset.c); renderPaints();
+    localStorage.setItem(PAINT_KEY, b.dataset.c); car && car.setPaint(tint(b.dataset.c)); renderPaints();
   });
 }
 
@@ -162,7 +165,7 @@ async function main() {
   try {
     const { createCar } = await import('./car3d.js');
     car = createCar($('#c'), {
-      paint: localStorage.getItem(PAINT_KEY) || PAINTS[0][0],
+      paint: tint(localStorage.getItem(PAINT_KEY) || PAINTS[0][0]),
       onHover: showTag,
       onPick: openNode,
       onStatus: t => { $('#hint').textContent = t || HINT; },
