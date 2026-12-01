@@ -11,14 +11,12 @@ const date = s => {
 async function fetchRows() {
   if (CONFIG.scriptUrl) {
     try {
-      const key = localStorage.getItem('w202key') || '';
-      const r = await fetch(`${CONFIG.scriptUrl}?key=${encodeURIComponent(key)}`);
+      const r = await fetch(CONFIG.scriptUrl, { cache: 'no-store' });
       const j = await r.json();
       if (Array.isArray(j.rows)) {
         localStorage.setItem('w202cache', JSON.stringify(j.rows));
         return { rows: j.rows, source: 'sheet' };
       }
-      if (j.error === 'key') return { rows: null, source: 'need-key' };
     } catch (e) { /* нет сети — берём кэш */ }
     const cached = localStorage.getItem('w202cache');
     if (cached) return { rows: JSON.parse(cached), source: 'cache' };
@@ -64,4 +62,13 @@ function estimateKm(recs) {
       r.kmEst = Math.round((prev.km + t * (next.km - prev.km)) / 100) * 100;
     }
   }
+}
+
+// Новая запись → новая строка на листе «Mercedes траты» (через тот же Apps Script).
+// Тип text/plain — чтобы браузер не делал лишний предварительный запрос, который Apps Script не понимает.
+export async function addRecord(rec) {
+  if (!CONFIG.scriptUrl) throw new Error('нет адреса таблицы');
+  const r = await fetch(CONFIG.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(rec) });
+  const j = await r.json();
+  if (!j.ok) throw new Error(j.error || 'таблица не приняла запись');
 }

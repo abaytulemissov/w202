@@ -1,5 +1,5 @@
-import { loadRecords } from './data.js';
-import { NODES, NODE_BY_ID, partMatches } from './nodes.js';
+import { loadRecords, addRecord } from './data.js';
+import { NODES, NODE_BY_ID, partMatches, classify } from './nodes.js';
 import { CONFIG } from './config.js';
 
 const $ = s => document.querySelector(s);
@@ -107,6 +107,7 @@ function renderPanel() {
   $('#pbody').innerHTML = `
     ${n.drawing ? `<div class="schem"><svg viewBox="0 0 420 240" aria-hidden="true"><g class="lines">${n.drawing}</g>${marks}</svg><div class="schem-cap">схема узла · W202 C180</div></div>` : ''}
     ${parts ? `<div class="parts">${parts}</div>` : ''}
+    <button class="addn" id="padd">+ Добавить запись в «${n.name}»</button>
     <div class="sect"><span>${partFilter ? esc(n.parts.find(p => p.id === partFilter).name) : 'Вся история узла'}</span>${partFilter ? '<button class="link" id="pall">показать всё</button>' : ''}</div>
     <div class="recs">${shown.map(r => recRow(r)).join('') || '<div class="empty-note">Записей пока нет.</div>'}</div>`;
   const setPart = id => { partFilter = partFilter === id ? null : id; renderPanel(); };
@@ -116,6 +117,7 @@ function renderPanel() {
     el.addEventListener('mouseleave', () => $('#pbody').querySelectorAll('.hl').forEach(x => x.classList.remove('hl')));
   });
   const all = $('#pall'); if (all) all.onclick = () => setPart(partFilter);
+  $('#padd').onclick = () => openForm(openId);
 }
 
 // ---------- журнал ----------
@@ -138,22 +140,71 @@ function renderPaints() {
   });
 }
 
-// ---------- код доступа (окно на странице: системное prompt() работает не во всех браузерах) ----------
-function askKey(err) {
-  return new Promise(done => {
-    const box = document.createElement('div');
-    box.className = 'keybox';
-    box.innerHTML = `<form><div class="kt">Код доступа к записям</div>
-      <div class="ks">Вводится один раз на этом устройстве.</div>${err ? `<div class="ke">${err}</div>` : ''}
-      <input name="k" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Код доступа">
-      <div class="kb"><button type="button" class="skip">Позже</button><button type="submit">Открыть</button></div></form>`;
-    document.body.append(box);
-    const f = box.querySelector('form'), inp = f.k;
-    setTimeout(() => inp.focus(), 50);
-    const end = v => { box.remove(); done(v); };
-    f.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if (v) end(v); };
-    box.querySelector('.skip').onclick = () => end(null);
-  });
+// ---------- новая запись ----------
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+
+function openForm(nodeId = '') {
+  const who = [...new Set(RECS.map(r => r.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
+  const box = document.createElement('div');
+  box.className = 'modal';
+  box.innerHTML = `<form class="addf" autocomplete="off">
+    <div class="kt">Новая запись</div>
+    <div class="ks">Попадёт в Google-таблицу «Mercedes траты» и сразу появится на сайте.</div>
+    <label class="fl">Что сделали или купили<input name="item" required maxlength="300" placeholder="Например: замена передних колодок"></label>
+    <div class="fh" id="fnode"></div>
+    <div class="row2">
+      <label class="fl">Дата<input name="date" type="date" value="${today()}" required></label>
+      <label class="fl">Пробег, км<input name="km" type="number" inputmode="numeric" min="0" placeholder="если знаете"></label>
+    </div>
+    <div class="row2">
+      <label class="fl">Цена, ₸<input name="price" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+      <label class="fl">У кого делал<input name="who" list="whos" maxlength="100" placeholder="мастер, сервис"></label>
+    </div>
+    <datalist id="whos">${who.map(w => `<option value="${esc(w)}">`).join('')}</datalist>
+    <label class="fl">Узел<select name="node"><option value="">Определить по названию</option>${NODES.map(n => `<option value="${n.id}"${n.id === nodeId ? ' selected' : ''}>${n.name}</option>`).join('')}</select></label>
+    <div class="ke" id="ferr"></div>
+    <div class="kb"><button type="button" class="skip">Отмена</button><button type="submit">Сохранить</button></div>
+  </form>`;
+  document.body.append(box);
+  const f = box.querySelector('form');
+  const hint = () => {
+    const t = f.item.value.trim(), id = f.node.value || (t ? classify(t) : '');
+    $('#fnode').innerHTML = id && !f.node.value ? `Попадёт в узел: <b style="color:${NODE_BY_ID[id].color}">${NODE_BY_ID[id].name}</b>` : '';
+  };
+  f.item.oninput = hint; f.node.onchange = hint;
+  setTimeout(() => f.item.focus(), 50);
+  const close = () => box.remove();
+  box.querySelector('.skip').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $('#ferr').textContent = '';
+    try {
+      await addRecord({ item: f.item.value.trim(), date: f.date.value, km: f.km.value, price: f.price.value, who: f.who.value.trim(), node: f.node.value ? NODE_BY_ID[f.node.value].name : '' });
+      close(); toast('Запись добавлена в таблицу');
+      await refresh();
+    } catch (err) {
+      console.error(err);
+      $('#ferr').textContent = 'Не получилось сохранить. Проверьте интернет и попробуйте ещё раз.';
+      btn.disabled = false; btn.textContent = 'Сохранить';
+    }
+  };
+}
+
+function toast(t) {
+  const el = document.createElement('div'); el.className = 'toast'; el.textContent = t;
+  document.body.append(el); setTimeout(() => el.remove(), 3000);
+}
+
+// ---------- данные: загрузка и обновление ----------
+let lastLoad = 0;
+async function refresh() {
+  const { recs, source } = await loadRecords();
+  lastLoad = Date.now();
+  RECS = recs;
+  $('#src').textContent = { sheet: 'данные из Google-таблицы', cache: 'сохранённая копия (нет сети)', seed: 'локальная копия таблицы', none: 'данных нет' }[source];
+  renderStats(); renderChips(); renderJournal();
+  if (openId) renderPanel();
 }
 
 // ---------- запуск ----------
@@ -165,22 +216,16 @@ async function main() {
   });
   $('#pclose').onclick = closeNode;
   $('#scrim').onclick = closeNode;
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeNode(); });
+  $('#add').onclick = () => openForm();
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') { const m = document.querySelector('.modal'); m ? m.remove() : closeNode(); } });
   $('#jf').innerHTML = `<option value="">Все узлы</option>` + NODES.map(n => `<option value="${n.id}">${n.name}</option>`).join('');
   $('#q').oninput = renderJournal; $('#jf').onchange = renderJournal;
 
-  let { recs, source } = await loadRecords();
-  // На новом устройстве сайт один раз спрашивает код доступа к таблице и запоминает его.
-  while (source === 'need-key') {
-    const k = await askKey(localStorage.getItem('w202key') ? 'Код не подошёл. Попробуйте ещё раз.' : '');
-    if (!k) break;
-    localStorage.setItem('w202key', k);
-    ({ recs, source } = await loadRecords());
-  }
-  RECS = recs;
-  $('#src').textContent = { sheet: 'данные из Google-таблицы', cache: 'сохранённая копия (нет сети)', seed: 'локальная копия таблицы', 'need-key': 'нужен код доступа', none: 'данных нет' }[source];
+  await refresh();
+  // Сайт на телефоне часто остаётся открытым в фоне — при возвращении к нему перечитываем таблицу.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastLoad > 15000) refresh(); });
   $('#hint').textContent = HINT;
-  renderStats(); renderChips(); renderJournal(); renderPaints();
+  renderPaints();
 
   try {
     const { createCar } = await import('./car3d.js');
