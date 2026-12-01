@@ -210,3 +210,4 @@ body.panel-open .scrim { opacity: 1; pointer-events: auto; }
 }
 .tabs button { display: inline-flex; align-items: center; white-space: nowrap; }
 @media (max-width: 760px) { .tabs button { padding: 7px 12px; } }
+@media (max-width: 760px) { .odob { font-size: 13px; padding: 8px 4px; } .odob.big { padding: 10px 14px; } }
