@@ -29,6 +29,7 @@
   <button class="addb" id="add">+ Запись</button>
   <nav class="tabs" aria-label="Разделы">
     <button data-view="garage" class="on">Гараж</button>
+    <button data-view="service">ТО<span class="badge" id="tobadge" hidden></span></button>
     <button data-view="journal">Журнал</button>
   </nav>
   </div>
@@ -38,6 +39,7 @@
 
 <main>
   <section id="view-garage" class="view on">
+    <div class="alerts" id="alerts"></div>
     <div class="stage">
       <canvas id="c" aria-label="Модель машины: наведите на узел, нажмите, чтобы открыть"></canvas>
       <div class="hint" id="hint">Наведите на часть машины · потяните, чтобы повернуть</div>
@@ -46,6 +48,11 @@
     </div>
     <div class="credit">3D-модель: <a href="https://sketchfab.com/3d-models/1997-mercedes-c-class-w202-d367d28eee22450da57ab4b7a2f0c56d" target="_blank" rel="noopener">«1997 Mercedes C-class W202»</a> · <a href="https://sketchfab.com/Res1n" target="_blank" rel="noopener">Res1n</a> · <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
     <div class="chips" id="chips"></div>
+  </section>
+
+  <section id="view-service" class="view">
+    <div class="svc-head" id="svchead"></div>
+    <div class="svc" id="svc"></div>
   </section>
 
   <section id="view-journal" class="view">

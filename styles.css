@@ -158,3 +158,55 @@ body.panel-open .scrim { opacity: 1; pointer-events: auto; }
 .modal .kb button:disabled { opacity: .6; cursor: default; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; background: #1f3d49; border: 1px solid #3a7b94; color: #fff; padding: 10px 18px; border-radius: 10px; font-size: 14px; }
 @media (max-width: 760px) { .top { flex-wrap: wrap; } .addb { padding: 7px 11px; } }
+
+/* пробег */
+.stat.odo { position: relative; }
+.ss.stale { color: #e0a458; }
+.odob { margin-top: 8px; width: 100%; white-space: nowrap; padding: 8px 8px; border-radius: 9px; border: 1px solid #3a7b94; background: rgba(58,123,148,.18); color: #cfe6ef; font-weight: 600; font-size: 14px; }
+.odob:hover { background: rgba(58,123,148,.32); }
+.odob.big { width: auto; padding: 10px 16px; margin: 0; }
+.odoin { display: block; width: 100%; margin: 6px 0 8px; background: var(--bg); color: var(--tx); border: 1px solid var(--line2); border-radius: 12px; padding: 14px; font: 600 28px var(--mono); text-align: center; letter-spacing: .02em; }
+.odoin:focus { outline: none; border-color: #3a7b94; }
+
+/* Danger на главном экране */
+.alerts { display: grid; gap: 8px; margin: 4px 28px 10px; }
+.alerts:empty { display: none; }
+.alert { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; padding: 10px 14px; border-radius: 12px;
+  background: rgba(224,75,62,.12); border: 1px solid #e04b3e; color: var(--tx); }
+.alert:hover { background: rgba(224,75,62,.2); }
+.ai { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #e04b3e; color: #fff; font-weight: 800; font-size: 16px; }
+.at { flex: 1; display: flex; flex-direction: column; line-height: 1.3; }
+.at span { color: #f2a097; font-size: 13px; }
+.ad { flex: none; color: #ff6b5e; font-weight: 700; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+
+/* вкладка ТО */
+.tabs .badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #e04b3e; color: #fff; font-size: 11px; font-weight: 700; vertical-align: 1px; }
+.tabs .badge[hidden] { display: none; }
+.svc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 4px 28px 12px; padding: 14px 16px; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; }
+.svleg { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--tx2); }
+.lg.danger { color: #ff7b6e; } .lg.soon { color: #e0a458; }
+.svc { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; margin: 0 28px 28px; }
+.svi { background: var(--bg2); border: 1px solid var(--line); border-left: 4px solid var(--sc, var(--line2)); border-radius: 12px; padding: 14px 16px; transition: box-shadow .3s; }
+.svi.flash { box-shadow: 0 0 0 2px var(--sc); }
+.s-danger { --sc: #e04b3e; background: rgba(224,75,62,.08); border-color: rgba(224,75,62,.5); border-left-color: #e04b3e; }
+.s-soon { --sc: #e0a458; }
+.s-ok { --sc: #5fb3a1; }
+.s-none { --sc: #6b727a; }
+.svt { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 16px; margin-bottom: 6px; }
+.svn1 { flex: 1; }
+.sts { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--sc); border: 1px solid var(--sc); border-radius: 6px; padding: 1px 6px; }
+.svm { font-size: 13px; color: var(--tx2); }
+.svw { display: block; color: var(--tx3); font-size: 12px; }
+.svr { margin-top: 6px; font-family: var(--mono); font-size: 14px; color: var(--sc); }
+.s-ok .svr { color: var(--tx); }
+.bar { height: 5px; border-radius: 3px; background: var(--bg3); margin: 8px 0 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--sc); }
+.svno { font-size: 12px; color: var(--tx3); margin-top: 8px; }
+.svdone { margin-top: 10px; padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line2); background: var(--bg3); font-size: 13px; }
+.svdone:hover { border-color: var(--sc); }
+@media (max-width: 760px) {
+  .alerts, .svc-head { margin-left: 16px; margin-right: 16px; }
+  .svc { margin: 0 16px 20px; grid-template-columns: 1fr; }
+}
+.tabs button { display: inline-flex; align-items: center; white-space: nowrap; }
+@media (max-width: 760px) { .tabs button { padding: 7px 12px; } }

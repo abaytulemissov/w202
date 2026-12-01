@@ -28,10 +28,16 @@ async function fetchRows() {
   return { rows: [], source: 'none' };
 }
 
+// Строки «Отметка пробега» (узел «Пробег» в столбце G) — это не траты, а показания одометра.
+export const ODO_ITEM = 'Отметка пробега', ODO_NODE = 'Пробег';
+const isOdo = r => String(r[6] || '').trim().toLowerCase() === 'пробег' || /^отметка пробега/i.test(String(r[3] || '').trim());
+
 export async function loadRecords() {
   const { rows, source } = await fetchRows();
-  const recs = (rows || [])
-    .filter(r => r && String(r[3] || '').trim())
+  const all = (rows || []).filter(r => r && String(r[3] || '').trim());
+  const odo = all.filter(isOdo).map(r => ({ km: num(r[2]), date: date(r[1]) || date(r[0]) })).filter(o => o.km && o.date)
+    .sort((a, b) => b.date - a.date);
+  const recs = all.filter(r => !isOdo(r))
     .map((r, i) => {
       const d = date(r[1]);
       return {
@@ -45,14 +51,14 @@ export async function loadRecords() {
         node: classify(r[3], r[6]),
       };
     });
-  estimateKm(recs);
+  estimateKm(recs, odo);
   recs.sort((a, b) => (b.date || 0) - (a.date || 0) || (b.km || b.kmEst || 0) - (a.km || a.kmEst || 0));
-  return { recs, source };
+  return { recs, odo, source };
 }
 
 // Если пробег не записан — оцениваем по соседним записям (линейно по дате).
-function estimateKm(recs) {
-  const known = recs.filter(r => r.km && r.date).sort((a, b) => a.date - b.date);
+function estimateKm(recs, odo = []) {
+  const known = [...recs.filter(r => r.km && r.date), ...odo].sort((a, b) => a.date - b.date);
   for (const r of recs) {
     if (r.km || !r.date) continue;
     let prev = null, next = null;

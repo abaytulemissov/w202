@@ -1,6 +1,6 @@
-import { loadRecords, addRecord } from './data.js';
+import { loadRecords, addRecord, ODO_ITEM, ODO_NODE } from './data.js';
+import { computePlan, currentKm } from './maintenance.js';
 import { NODES, NODE_BY_ID, partMatches, classify } from './nodes.js';
-import { CONFIG } from './config.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -22,22 +22,130 @@ const HINT = matchMedia('(hover: none)').matches
   ? 'Нажмите на часть машины · проведите пальцем, чтобы повернуть'
   : 'Наведите на часть машины · потяните, чтобы повернуть';
 const PAINT_KEY = 'w202paint3'; // новый ключ: прежний выбор цвета сбрасывается на родной #3a7b94
-let RECS = [];
+let RECS = [], ODO = [], PLAN_ITEMS = [];
 let car = null;
 let openId = null, partFilter = null;
 
 // ---------- шапка: цифры ----------
+const DAY = 864e5;
+const ageDays = d => Math.round((Date.now() - d) / DAY);
+const period = d => d < 60 ? `${d} дн.` : d < 730 ? `${Math.round(d / 30.4)} мес.` : `${(d / 365).toFixed(1).replace('.', ',')} г.`;
+
 function renderStats() {
-  const maxKm = Math.max(0, ...RECS.map(r => r.km || 0));
+  const cur = currentKm(RECS, ODO);
   const year = new Date().getFullYear();
-  const oil = RECS.filter(r => r.node === 'engine' && /масл/i.test(r.item) && r.km).sort((a, b) => b.km - a.km)[0];
+  const oil = PLAN_ITEMS.find(p => p.id === 'oil');
+  const old = cur && ageDays(cur.date) > 30;
+  const odoCell = `<div class="stat odo">
+      <div class="sl">Пробег сейчас</div>
+      <div class="sv">${cur ? `${nf.format(cur.km)} км` : '—'}</div>
+      <div class="ss${old ? ' stale' : ''}">${cur ? `отмечен ${cur.date.toLocaleDateString('ru-RU')}${old ? ' · пора обновить' : ''}` : 'ещё не отмечен'}</div>
+      <button class="odob" id="odob">✎ Обновить пробег</button></div>`;
+  const oilSub = oil && oil.last ? `прошлая ${oil.last.date ? oil.last.date.toLocaleDateString('ru-RU') : ''}${oil.last.km ? ` на ${nf.format(oil.last.km)} км` : ''}` : '';
   const cells = [
-    ['Последний записанный пробег', maxKm ? `${nf.format(maxKm)} км` : '—', ''],
     ['Потрачено всего', money(sum(RECS)), `${RECS.length} записей`],
     [`За ${year} год`, money(sum(RECS.filter(r => r.date && r.date.getFullYear() === year))), ''],
-    ['Следующая замена масла', oil ? `${nf.format(oil.km + CONFIG.oilIntervalKm)} км` : '—', oil ? `прошлая ${oil.date.toLocaleDateString('ru-RU')} на ${nf.format(oil.km)} км` : ''],
+    ['Следующая замена масла', oil && oil.dueKm ? `${nf.format(oil.dueKm)} км` : '—', oilSub],
   ];
-  $('#stats').innerHTML = cells.map(([l, v, s]) => `<div class="stat"><div class="sl">${l}</div><div class="sv">${v}</div>${s ? `<div class="ss">${esc(s)}</div>` : ''}</div>`).join('');
+  $('#stats').innerHTML = odoCell + cells.map(([l, v, s]) => `<div class="stat"><div class="sl">${l}</div><div class="sv">${v}</div>${s ? `<div class="ss">${esc(s)}</div>` : ''}</div>`).join('');
+  $('#odob').onclick = openOdo;
+}
+
+// ---------- плановое ТО ----------
+const STATUS = { danger: 'Danger', soon: 'Скоро', ok: 'В норме', none: 'Нет данных' };
+const yrs = m => m % 12 ? `${m} мес.` : m === 12 ? '1 год' : `${m / 12} года`;
+const norm = p => p.km && p.months ? `каждые ${nf.format(p.km)} км или ${yrs(p.months)}` : p.km ? `каждые ${nf.format(p.km)} км` : `раз в ${yrs(p.months).replace('1 год', 'год')}`;
+const kmLeft = it => it.remKm == null ? null : it.remKm < 0 ? `просрочено на ${nf.format(-it.remKm)} км` : `осталось ${nf.format(it.remKm)} км`;
+const dayLeft = it => it.daysLeft == null ? null : it.daysLeft < 0 ? `просрочено на ${period(-it.daysLeft)}` : `осталось ${period(it.daysLeft)}`;
+// причина тревоги: то, что уже подошло к сроку (км и/или время)
+function reason(it) {
+  const parts = [];
+  if (it.remKm != null && it.remKm <= 1000) parts.push(kmLeft(it));
+  if (it.daysLeft != null && it.daysLeft <= 30) parts.push(dayLeft(it));
+  return parts.join(' · ') || [kmLeft(it), dayLeft(it)].filter(Boolean).join(' · ');
+}
+
+function renderAlerts() {
+  const bad = PLAN_ITEMS.filter(it => it.status === 'danger');
+  $('#alerts').innerHTML = bad.map(it => `<button class="alert" data-id="${it.id}">
+      <span class="ai">!</span><span class="at"><b>${esc(it.name)}</b><span>${esc(reason(it))}</span></span><span class="ad">Danger</span></button>`).join('');
+  $('#alerts').querySelectorAll('.alert').forEach(b => b.onclick = () => showView('service', b.dataset.id));
+  const bd = $('#tobadge'); bd.hidden = !bad.length; bd.textContent = bad.length || '';
+}
+
+function renderService() {
+  const cur = currentKm(RECS, ODO);
+  $('#svchead').innerHTML = `<div><div class="sl">Расчёт от пробега</div><div class="sv">${cur ? nf.format(cur.km) + ' км' : '—'}</div>
+      <div class="ss">${cur ? `отмечен ${cur.date.toLocaleDateString('ru-RU')} (${period(ageDays(cur.date))} назад)` : ''}</div></div>
+    <button class="odob big" id="odob2">✎ Обновить пробег</button>
+    <div class="svleg"><span class="lg danger">! Danger — осталось меньше 1 000 км или 30 дней</span><span class="lg soon">Скоро — меньше 3 000 км или 3 мес.</span></div>`;
+  $('#odob2').onclick = openOdo;
+  $('#svc').innerHTML = PLAN_ITEMS.map(it => {
+    const l = it.last;
+    const lastTxt = l ? `${l.date ? (l.dateApprox ? '≈ ' : '') + l.date.toLocaleDateString('ru-RU') : 'дата неизвестна'}${l.km ? ` · ${nf.format(l.km)} км` : l.kmEst ? ` · ≈ ${nf.format(l.kmEst)} км` : ''}` : '';
+    const next = [it.dueKm ? `на ${nf.format(it.dueKm)} км` : '', it.dueDate ? `до ${it.dueDate.toLocaleDateString('ru-RU')}` : ''].filter(Boolean).join(' или ');
+    const left = [kmLeft(it), dayLeft(it)].filter(Boolean).join(' · ');
+    return `<div class="svi s-${it.status}" id="svi-${it.id}">
+      <div class="svt">${it.status === 'danger' ? '<span class="ai">!</span>' : ''}<span class="svn1">${esc(it.name)}</span><span class="sts">${STATUS[it.status]}</span></div>
+      ${l ? `<div class="svm">Последний раз: ${lastTxt}<span class="svw">${esc(l.item)}</span></div>
+             ${next ? `<div class="svm">Следующий: ${next}</div>` : ''}
+             ${left ? `<div class="svr">${left}</div>` : ''}
+             ${it.used != null ? `<div class="bar"><i style="width:${Math.round(it.used * 100)}%"></i></div>` : ''}`
+           : `<div class="svm">В журнале нет записи об этой работе. Отметьте, когда делали последний раз — и сайт начнёт считать срок.</div>`}
+      <div class="svno">Норма: ${norm(it)}. ${esc(it.note)}</div>
+      <button class="svdone" data-id="${it.id}">✓ Отметить выполнение</button>
+    </div>`;
+  }).join('');
+  $('#svc').querySelectorAll('.svdone').forEach(b => b.onclick = () => {
+    const it = PLAN_ITEMS.find(x => x.id === b.dataset.id);
+    openForm({ node: it.node, item: it.done });
+  });
+}
+
+function showView(name, focusId) {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.view === name));
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${name}`));
+  if (name !== 'garage') closeNode();
+  if (focusId) { const el = $(`#svi-${focusId}`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } }
+  else window.scrollTo({ top: 0 });
+}
+
+// ---------- отметка пробега ----------
+function openOdo() {
+  const cur = currentKm(RECS, ODO);
+  const box = document.createElement('div');
+  box.className = 'modal';
+  box.innerHTML = `<form class="addf" autocomplete="off">
+    <div class="kt">Текущий пробег</div>
+    <div class="ks">Посмотрите на одометр и введите число. По нему считаются сроки ТО.</div>
+    <input class="odoin" name="km" type="number" inputmode="numeric" min="1" required placeholder="${cur ? cur.km : ''}" aria-label="Пробег, км">
+    <div class="ks">${cur ? `Последний известный: ${nf.format(cur.km)} км (${cur.date.toLocaleDateString('ru-RU')})` : ''}</div>
+    <div class="ke" id="oerr"></div>
+    <div class="kb"><button type="button" class="skip">Отмена</button><button type="submit">Сохранить</button></div>
+  </form>`;
+  document.body.append(box);
+  const f = box.querySelector('form');
+  setTimeout(() => f.km.focus(), 50);
+  const close = () => box.remove();
+  box.querySelector('.skip').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  let warned = false;
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const v = parseInt(f.km.value, 10);
+    if (!(v > 0)) return;
+    if (cur && v < cur.km && !warned) { warned = true; $('#oerr').textContent = `Это меньше последнего записанного (${nf.format(cur.km)} км). Проверьте число или нажмите «Сохранить» ещё раз.`; return; }
+    const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $('#oerr').textContent = '';
+    try {
+      await addRecord({ item: ODO_ITEM, date: today(), km: v, price: '', who: '', node: ODO_NODE });
+      close(); toast(`Пробег ${nf.format(v)} км сохранён`);
+      await refresh();
+    } catch (err) {
+      console.error(err);
+      $('#oerr').textContent = 'Не получилось сохранить. Проверьте интернет и попробуйте ещё раз.';
+      btn.disabled = false; btn.textContent = 'Сохранить';
+    }
+  };
 }
 
 // ---------- кнопки узлов под машиной ----------
@@ -117,7 +225,7 @@ function renderPanel() {
     el.addEventListener('mouseleave', () => $('#pbody').querySelectorAll('.hl').forEach(x => x.classList.remove('hl')));
   });
   const all = $('#pall'); if (all) all.onclick = () => setPart(partFilter);
-  $('#padd').onclick = () => openForm(openId);
+  $('#padd').onclick = () => openForm({ node: openId });
 }
 
 // ---------- журнал ----------
@@ -143,14 +251,14 @@ function renderPaints() {
 // ---------- новая запись ----------
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
-function openForm(nodeId = '') {
+function openForm({ node: nodeId = '', item: preItem = '' } = {}) {
   const who = [...new Set(RECS.map(r => r.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   const box = document.createElement('div');
   box.className = 'modal';
   box.innerHTML = `<form class="addf" autocomplete="off">
     <div class="kt">Новая запись</div>
     <div class="ks">Попадёт в Google-таблицу «Mercedes траты» и сразу появится на сайте.</div>
-    <label class="fl">Что сделали или купили<input name="item" required maxlength="300" placeholder="Например: замена передних колодок"></label>
+    <label class="fl">Что сделали или купили<input name="item" required maxlength="300" placeholder="Например: замена передних колодок" value="${esc(preItem)}"></label>
     <div class="fh" id="fnode"></div>
     <div class="row2">
       <label class="fl">Дата<input name="date" type="date" value="${today()}" required></label>
@@ -171,7 +279,7 @@ function openForm(nodeId = '') {
     const t = f.item.value.trim(), id = f.node.value || (t ? classify(t) : '');
     $('#fnode').innerHTML = id && !f.node.value ? `Попадёт в узел: <b style="color:${NODE_BY_ID[id].color}">${NODE_BY_ID[id].name}</b>` : '';
   };
-  f.item.oninput = hint; f.node.onchange = hint;
+  f.item.oninput = hint; f.node.onchange = hint; hint();
   setTimeout(() => f.item.focus(), 50);
   const close = () => box.remove();
   box.querySelector('.skip').onclick = close;
@@ -199,21 +307,17 @@ function toast(t) {
 // ---------- данные: загрузка и обновление ----------
 let lastLoad = 0;
 async function refresh() {
-  const { recs, source } = await loadRecords();
+  const { recs, odo, source } = await loadRecords();
   lastLoad = Date.now();
-  RECS = recs;
+  RECS = recs; ODO = odo; PLAN_ITEMS = computePlan(recs, odo);
   $('#src').textContent = { sheet: 'данные из Google-таблицы', cache: 'сохранённая копия (нет сети)', seed: 'локальная копия таблицы', none: 'данных нет' }[source];
-  renderStats(); renderChips(); renderJournal();
+  renderStats(); renderAlerts(); renderService(); renderChips(); renderJournal();
   if (openId) renderPanel();
 }
 
 // ---------- запуск ----------
 async function main() {
-  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-    document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-    document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === `view-${b.dataset.view}`));
-    if (b.dataset.view !== 'garage') closeNode();
-  });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showView(b.dataset.view));
   $('#pclose').onclick = closeNode;
   $('#scrim').onclick = closeNode;
   $('#add').onclick = () => openForm();
