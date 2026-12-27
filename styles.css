@@ -211,3 +211,37 @@ body.panel-open .scrim { opacity: 1; pointer-events: auto; }
 .tabs button { display: inline-flex; align-items: center; white-space: nowrap; }
 @media (max-width: 760px) { .tabs button { padding: 7px 12px; } }
 @media (max-width: 760px) { .odob { font-size: 13px; padding: 8px 4px; } .odob.big { padding: 10px 14px; } }
+
+/* планы */
+#plhead .addb { margin-left: auto; }
+#pllist { margin: 0 28px 32px; }
+.plg { margin-bottom: 18px; }
+.plgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+.plc { background: var(--bg2); border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.panel .plc { background: var(--bg3); }
+.plc.done { opacity: .65; }
+.plt { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
+.pln { overflow-wrap: anywhere; min-width: 0; }
+.plp { flex: none; font-family: var(--mono); }
+.plm { font-size: 13px; color: var(--tx2); margin-top: 5px; }
+.late .plw { color: #e0a458; }
+.plo { font-size: 13px; color: var(--tx2); margin-top: 4px; overflow-wrap: anywhere; }
+.plb { display: flex; gap: 8px; margin-top: 10px; }
+.plb button { padding: 7px 12px; border-radius: 9px; border: 1px solid var(--line2); background: var(--bg3); font-size: 13px; }
+.panel .plb button { background: var(--bg2); }
+.plb button:hover { border-color: var(--c); }
+.pldone { margin-top: 8px; }
+.pldone summary { cursor: pointer; color: var(--tx2); padding: 8px 0; }
+.alert.plan { background: rgba(58,123,148,.14); border-color: #3a7b94; }
+.alert.plan:hover { background: rgba(58,123,148,.25); }
+.alert.plan .at span, .alert.plan .ad { color: #8fc3d6; }
+.modal .kb .del { margin-right: auto; color: #e5867a; padding: 10px 12px; }
+@media (max-width: 760px) {
+  #pllist { margin: 0 16px 24px; }
+  /* название и «+ Запись» в одной строке, четыре вкладки — под ними на всю ширину */
+  .top { gap: 10px 12px; }
+  .acts { display: contents; }
+  .brand { flex: 1; min-width: 0; }
+  .tabs { flex: 1 1 100%; }
+  .tabs button { flex: 1 1 auto; justify-content: center; padding: 8px 6px; }
+}

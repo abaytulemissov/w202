@@ -30,6 +30,7 @@
   <nav class="tabs" aria-label="Разделы">
     <button data-view="garage" class="on">Гараж</button>
     <button data-view="service">ТО<span class="badge" id="tobadge" hidden></span></button>
+    <button data-view="plans">Планы</button>
     <button data-view="journal">Журнал</button>
   </nav>
   </div>
@@ -40,6 +41,7 @@
 <main>
   <section id="view-garage" class="view on">
     <div class="alerts" id="alerts"></div>
+    <div class="alerts" id="plsoon"></div>
     <div class="stage">
       <canvas id="c" aria-label="Модель машины: наведите на узел, нажмите, чтобы открыть"></canvas>
       <div class="hint" id="hint">Наведите на часть машины · потяните, чтобы повернуть</div>
@@ -53,6 +55,11 @@
   <section id="view-service" class="view">
     <div class="svc-head" id="svchead"></div>
     <div class="svc" id="svc"></div>
+  </section>
+
+  <section id="view-plans" class="view">
+    <div class="svc-head" id="plhead"></div>
+    <div id="pllist"></div>
   </section>
 
   <section id="view-journal" class="view">

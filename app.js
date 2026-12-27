@@ -1,4 +1,5 @@
-import { loadRecords, addRecord, ODO_ITEM, ODO_NODE } from './data.js';
+import { loadRecords, addRecord, savePlan, ODO_ITEM, ODO_NODE } from './data.js';
+import { MONTHS, monthKey, monthName, thisMonth, whenText, byWhen } from './plans.js';
 import { computePlan, currentKm } from './maintenance.js';
 import { NODES, NODE_BY_ID, partMatches, classify } from './nodes.js';
 
@@ -22,7 +23,7 @@ const HINT = matchMedia('(hover: none)').matches
   ? 'Нажмите на часть машины · проведите пальцем, чтобы повернуть'
   : 'Наведите на часть машины · потяните, чтобы повернуть';
 const PAINT_KEY = 'w202paint3'; // новый ключ: прежний выбор цвета сбрасывается на родной #3a7b94
-let RECS = [], ODO = [], PLAN_ITEMS = [];
+let RECS = [], ODO = [], PLAN_ITEMS = [], PLANS = []; // PLAN_ITEMS — регламент ТО, PLANS — планы владельца
 let car = null;
 let openId = null, partFilter = null;
 
@@ -195,7 +196,7 @@ function closeNode() {
 }
 
 function renderPanel() {
-  const n = NODE_BY_ID[openId], rs = RECS.filter(r => r.node === openId);
+  const n = NODE_BY_ID[openId], rs = RECS.filter(r => r.node === openId), nodePlans = OPEN().filter(p => p.node === openId);
   $('#panel').style.setProperty('--c', n.color);
   $('#ptitle').textContent = n.name;
   $('#psub').textContent = `${rs.length} записей · ${money(sum(rs))}`;
@@ -216,6 +217,8 @@ function renderPanel() {
     ${n.drawing ? `<div class="schem"><svg viewBox="0 0 420 240" aria-hidden="true"><g class="lines">${n.drawing}</g>${marks}</svg><div class="schem-cap">схема узла · W202 C180</div></div>` : ''}
     ${parts ? `<div class="parts">${parts}</div>` : ''}
     <button class="addn" id="padd">+ Добавить запись в «${n.name}»</button>
+    ${nodePlans.length ? `<div class="sect"><span>В планах</span></div><div class="plgrid">${nodePlans.map(planCard).join('')}</div>` : ''}
+    <button class="addn" id="pplan">+ Запланировать</button>
     <div class="sect"><span>${partFilter ? esc(n.parts.find(p => p.id === partFilter).name) : 'Вся история узла'}</span>${partFilter ? '<button class="link" id="pall">показать всё</button>' : ''}</div>
     <div class="recs">${shown.map(r => recRow(r)).join('') || '<div class="empty-note">Записей пока нет.</div>'}</div>`;
   const setPart = id => { partFilter = partFilter === id ? null : id; renderPanel(); };
@@ -226,6 +229,8 @@ function renderPanel() {
   });
   const all = $('#pall'); if (all) all.onclick = () => setPart(partFilter);
   $('#padd').onclick = () => openForm({ node: openId });
+  $('#pplan').onclick = () => openPlan(null, openId);
+  wirePlans($('#pbody'));
 }
 
 // ---------- журнал ----------
@@ -248,10 +253,111 @@ function renderPaints() {
   });
 }
 
+// ---------- планы: будущие покупки и работы ----------
+const OPEN = () => PLANS.filter(p => p.status === 'план').sort(byWhen);
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+function planCard(p) {
+  const n = NODE_BY_ID[p.node], late = p.when != null && p.when < thisMonth(), done = p.status === 'готово';
+  return `<div class="plc${late && !done ? ' late' : ''}${done ? ' done' : ''}" style="--c:${n.color}">
+    <div class="plt"><span class="pln">${esc(p.what)}</span><span class="plp">${p.price != null ? money(p.price) : ''}</span></div>
+    <div class="plm"><span class="nd">${n.name}</span>${p.type}${p.when != null ? ` · ${monthName(p.when)}` : ''}${done ? '' : ` · <span class="plw">${whenText(p.when)}</span>`}</div>
+    ${p.note ? `<div class="plo">${esc(p.note)}</div>` : ''}
+    <div class="plb">${done ? '' : `<button data-done="${esc(p.id)}">✓ ${p.type === 'Покупка' ? 'Куплено' : 'Сделано'}</button>`}<button data-edit="${esc(p.id)}">Изменить</button></div>
+  </div>`;
+}
+
+function wirePlans(root) {
+  root.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openPlan(PLANS.find(p => p.id === b.dataset.edit)));
+  root.querySelectorAll('[data-done]').forEach(b => b.onclick = () => finishPlan(PLANS.find(p => p.id === b.dataset.done)));
+}
+
+function renderPlans() {
+  const open = OPEN(), done = PLANS.filter(p => p.status === 'готово'), blank = open.filter(p => p.price == null).length;
+  $('#plhead').innerHTML = `<div><div class="sl">Запланировано</div><div class="sv">${money(sum(open))}</div>
+      <div class="ss">планов: ${open.length}${blank ? ` · без суммы: ${blank}` : ''}</div></div>
+    <button class="addb" id="pladd">+ План</button>`;
+  $('#pladd').onclick = () => openPlan();
+  const groups = new Map();
+  for (const p of open) { if (!groups.has(p.when)) groups.set(p.when, []); groups.get(p.when).push(p); }
+  $('#pllist').innerHTML = ([...groups].map(([k, list]) => `<div class="plg"><div class="yh"><span>${k == null ? 'Без срока' : cap(monthName(k))}</span><span>${sum(list) ? money(sum(list)) : ''}</span></div>
+      <div class="plgrid">${list.map(planCard).join('')}</div></div>`).join('')
+    || '<div class="empty-note">Планов пока нет. Нажмите «+ План» и запишите, что хотите купить или сделать.</div>')
+    + (done.length ? `<details class="pldone"><summary>Выполнено: ${done.length}</summary><div class="plgrid">${done.map(planCard).join('')}</div></details>` : '');
+  wirePlans($('#pllist'));
+
+  // На главном — только то, что в этом или следующем месяце, и просроченное.
+  const soon = open.filter(p => p.when != null && p.when - thisMonth() <= 1);
+  $('#plsoon').innerHTML = soon.map(p => `<button class="alert plan"><span class="at"><b>${esc(p.what)}</b><span>${cap(monthName(p.when))} · ${whenText(p.when)}${p.price != null ? ` · ${money(p.price)}` : ''}</span></span><span class="ad">План</span></button>`).join('');
+  $('#plsoon').querySelectorAll('.alert').forEach(b => b.onclick = () => showView('plans'));
+}
+
+// Выполненный план превращается в обычную запись журнала, а сам план отмечается готовым.
+function finishPlan(p) {
+  openForm({ node: p.node, item: p.what, price: p.price, after: () => savePlan({ ...p, status: 'готово' }) });
+}
+
+function openPlan(p, nodeId = '') {
+  const year = new Date().getFullYear(), py = p && p.when != null ? Math.floor(p.when / 12) : null;
+  const years = [...new Set([py, year, year + 1, year + 2, year + 3].filter(Boolean))].sort();
+  const id = p ? p.id : `p${Date.now()}${Math.floor(Math.random() * 1000)}`; // один код на форму: повторное «Сохранить» не создаст дубль
+  const box = document.createElement('div');
+  box.className = 'modal';
+  const opt = (v, t, on) => `<option value="${v}"${on ? ' selected' : ''}>${t}</option>`;
+  box.innerHTML = `<form class="addf" autocomplete="off">
+    <div class="kt">${p ? 'Изменить план' : 'Новый план'}</div>
+    <div class="ks">В расходы не попадает, пока вы не отметите, что сделано.</div>
+    <label class="fl">Что планируете<input name="what" required maxlength="300" placeholder="Например: покраска всего автомобиля" value="${esc(p ? p.what : '')}"></label>
+    <div class="fh" id="plnode"></div>
+    <div class="row2">
+      <label class="fl">Месяц<select name="m">${opt('', 'Без срока', !p || p.when == null)}${MONTHS.map((m, i) => opt(i, cap(m), p && p.when != null && p.when % 12 === i)).join('')}</select></label>
+      <label class="fl">Год<select name="y">${years.map(y => opt(y, y, y === (py || year))).join('')}</select></label>
+    </div>
+    <div class="row2">
+      <label class="fl">Тип<select name="type">${['Работа', 'Покупка'].map(t => opt(t, t, p && p.type === t)).join('')}</select></label>
+      <label class="fl">Бюджет, ₸<input name="price" type="number" inputmode="numeric" min="0" placeholder="если знаете" value="${p && p.price != null ? p.price : ''}"></label>
+    </div>
+    <label class="fl">Узел<select name="node">${opt('', 'Определить по названию', false)}${NODES.map(n => opt(n.id, n.name, n.id === (p ? p.node : nodeId))).join('')}</select></label>
+    <label class="fl">Заметка<input name="note" maxlength="500" placeholder="мастер, магазин, ссылка" value="${esc(p ? p.note : '')}"></label>
+    <div class="ke" id="plerr"></div>
+    <div class="kb">${p ? '<button type="button" class="del">Удалить</button>' : ''}<button type="button" class="skip">Отмена</button><button type="submit">Сохранить</button></div>
+  </form>`;
+  document.body.append(box);
+  const f = box.querySelector('form'), close = () => box.remove();
+  const hint = () => {
+    const t = f.what.value.trim(), nid = !f.node.value && t ? classify(t) : '';
+    $('#plnode').innerHTML = nid ? `Попадёт в узел: <b style="color:${NODE_BY_ID[nid].color}">${NODE_BY_ID[nid].name}</b>` : '';
+  };
+  f.what.oninput = hint; f.node.onchange = hint; hint();
+  // Месяц, который в этом году уже прошёл, почти всегда означает следующий год.
+  f.m.onchange = () => { if (f.m.value !== '' && monthKey(+f.y.value, +f.m.value) < thisMonth()) f.y.value = year + 1; };
+  if (!p) setTimeout(() => f.what.focus(), 50);
+  box.querySelector('.skip').onclick = close;
+  box.onclick = e => { if (e.target === box) close(); };
+  const store = async (data, msg) => {
+    const btns = [...f.querySelectorAll('.kb button')]; btns.forEach(b => b.disabled = true); $('#plerr').textContent = '';
+    try { await savePlan(data); }
+    catch (err) {
+      console.error(err); btns.forEach(b => b.disabled = false);
+      $('#plerr').textContent = 'Не получилось сохранить. Проверьте интернет и попробуйте ещё раз.';
+      return;
+    }
+    close(); toast(msg); await refresh();
+  };
+  f.onsubmit = e => {
+    e.preventDefault();
+    const what = f.what.value.trim(); if (!what) return;
+    store({ id, what, type: f.type.value, when: f.m.value === '' ? null : monthKey(+f.y.value, +f.m.value), price: f.price.value === '' ? null : parseInt(f.price.value, 10),
+      node: f.node.value || classify(what), note: f.note.value.trim(), status: p ? p.status : 'план' }, 'План сохранён');
+  };
+  const del = box.querySelector('.del');
+  if (del) del.onclick = () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Точно удалить?'; } else store({ ...p, status: 'удалено' }, 'План удалён'); };
+}
+
 // ---------- новая запись ----------
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 
-function openForm({ node: nodeId = '', item: preItem = '' } = {}) {
+function openForm({ node: nodeId = '', item: preItem = '', price: prePrice = null, after = null } = {}) {
   const who = [...new Set(RECS.map(r => r.who).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru'));
   const box = document.createElement('div');
   box.className = 'modal';
@@ -265,7 +371,7 @@ function openForm({ node: nodeId = '', item: preItem = '' } = {}) {
       <label class="fl">Пробег, км<input name="km" type="number" inputmode="numeric" min="0" placeholder="если знаете"></label>
     </div>
     <div class="row2">
-      <label class="fl">Цена, ₸<input name="price" type="number" inputmode="numeric" min="0" placeholder="0"></label>
+      <label class="fl">Цена, ₸<input name="price" type="number" inputmode="numeric" min="0" placeholder="0" value="${prePrice ?? ''}"></label>
       <label class="fl">У кого делал<input name="who" list="whos" maxlength="100" placeholder="мастер, сервис"></label>
     </div>
     <datalist id="whos">${who.map(w => `<option value="${esc(w)}">`).join('')}</datalist>
@@ -289,7 +395,10 @@ function openForm({ node: nodeId = '', item: preItem = '' } = {}) {
     const btn = f.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'Сохраняю…'; $('#ferr').textContent = '';
     try {
       await addRecord({ item: f.item.value.trim(), date: f.date.value, km: f.km.value, price: f.price.value, who: f.who.value.trim(), node: f.node.value ? NODE_BY_ID[f.node.value].name : '' });
-      close(); toast('Запись добавлена в таблицу');
+      close();
+      let msg = 'Запись добавлена в таблицу';
+      if (after) try { await after(); } catch (e2) { console.error(e2); msg = 'Запись добавлена, но план не отметился. Удалите его во вкладке «Планы»'; }
+      toast(msg);
       await refresh();
     } catch (err) {
       console.error(err);
@@ -307,11 +416,11 @@ function toast(t) {
 // ---------- данные: загрузка и обновление ----------
 let lastLoad = 0;
 async function refresh() {
-  const { recs, odo, source } = await loadRecords();
+  const { recs, odo, plans, source } = await loadRecords();
   lastLoad = Date.now();
-  RECS = recs; ODO = odo; PLAN_ITEMS = computePlan(recs, odo);
+  RECS = recs; ODO = odo; PLANS = plans; PLAN_ITEMS = computePlan(recs, odo);
   $('#src').textContent = { sheet: 'данные из Google-таблицы', cache: 'сохранённая копия (нет сети)', seed: 'локальная копия таблицы', none: 'данных нет' }[source];
-  renderStats(); renderAlerts(); renderService(); renderChips(); renderJournal();
+  renderStats(); renderAlerts(); renderService(); renderPlans(); renderChips(); renderJournal();
   if (openId) renderPanel();
 }
 

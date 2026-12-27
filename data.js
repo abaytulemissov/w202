@@ -1,5 +1,6 @@
 import { CONFIG } from './config.js';
 import { classify } from './nodes.js';
+import { parsePlans, planRow } from './plans.js';
 
 const num = s => { const d = String(s ?? '').replace(/[^\d]/g, ''); return d ? +d : null; };
 const date = s => {
@@ -15,11 +16,12 @@ async function fetchRows() {
       const j = await r.json();
       if (Array.isArray(j.rows)) {
         localStorage.setItem('w202cache', JSON.stringify(j.rows));
-        return { rows: j.rows, source: 'sheet' };
+        if (Array.isArray(j.plans)) localStorage.setItem('w202plans', JSON.stringify(j.plans));
+        return { rows: j.rows, plans: j.plans, source: 'sheet' };
       }
     } catch (e) { /* нет сети — берём кэш */ }
     const cached = localStorage.getItem('w202cache');
-    if (cached) return { rows: JSON.parse(cached), source: 'cache' };
+    if (cached) return { rows: JSON.parse(cached), plans: JSON.parse(localStorage.getItem('w202plans') || '[]'), source: 'cache' };
   }
   try {
     const r = await fetch('data/seed.json', { cache: 'no-store' });
@@ -33,7 +35,7 @@ export const ODO_ITEM = 'Отметка пробега', ODO_NODE = 'Пробе�
 const isOdo = r => String(r[6] || '').trim().toLowerCase() === 'пробег' || /^отметка пробега/i.test(String(r[3] || '').trim());
 
 export async function loadRecords() {
-  const { rows, source } = await fetchRows();
+  const { rows, plans, source } = await fetchRows();
   const all = (rows || []).filter(r => r && String(r[3] || '').trim());
   const odo = all.filter(isOdo).map(r => ({ km: num(r[2]), date: date(r[1]) || date(r[0]) })).filter(o => o.km && o.date)
     .sort((a, b) => b.date - a.date);
@@ -53,7 +55,7 @@ export async function loadRecords() {
     });
   estimateKm(recs, odo);
   recs.sort((a, b) => (b.date || 0) - (a.date || 0) || (b.km || b.kmEst || 0) - (a.km || a.kmEst || 0));
-  return { recs, odo, source };
+  return { recs, odo, plans: parsePlans(plans), source };
 }
 
 // Если пробег не записан — оцениваем по соседним записям (линейно по дате).
@@ -72,7 +74,11 @@ function estimateKm(recs, odo = []) {
 
 // Новая запись → новая строка на листе «Mercedes траты» (через тот же Apps Script).
 // Тип text/plain — чтобы браузер не делал лишний предварительный запрос, который Apps Script не понимает.
-export async function addRecord(rec) {
+export const addRecord = rec => send(rec);
+// План: новый или изменённый (ищется по коду) — на лист «Mercedes планы».
+export const savePlan = p => send({ plan: planRow(p) });
+
+async function send(rec) {
   if (!CONFIG.scriptUrl) throw new Error('нет адреса таблицы');
   const r = await fetch(CONFIG.scriptUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(rec) });
   const j = await r.json();
